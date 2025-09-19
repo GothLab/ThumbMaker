@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thumbnail Maker</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- jQuery CDN -->
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <!-- JSZip for bulk downloads -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .drop-area {
+            border: 2px dashed #9ca3af;
+            border-radius: 12px;
+            transition: all 0.2s ease;
+        }
+        .drop-area.active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+    </style>
+</head>
+<body class="p-6 md:p-10">
+
+    <div class="max-w-4xl mx-auto bg-white rounded-2xl shadow-xl p-8 space-y-8">
+        <!-- Message Area -->
+        <div id="message-area" class="hidden p-4 rounded-lg text-sm font-medium text-center transition-all duration-300"></div>
+
+        <!-- Header -->
+        <header class="text-center space-y-2">
+            <h1 class="text-3xl font-bold text-gray-800">Thumbnail Creator</h1>
+            <p class="text-gray-500">Drag and drop images to create custom thumbnails.</p>
+        </header>
+
+        <!-- Drop Area -->
+        <div id="drop-area" class="drop-area p-8 text-center cursor-pointer transition-all">
+            <p class="text-gray-500 font-medium">Drag & Drop Your Images Here</p>
+            <p class="text-sm text-gray-400 mt-1">or click to select files</p>
+        </div>
+        <input type="file" id="file-input" multiple accept="image/*" class="hidden">
+
+        <!-- Thumbnail Options -->
+        <div class="bg-gray-50 rounded-xl p-6 space-y-6">
+            <h2 class="text-2xl font-semibold text-gray-700">Thumbnail Options</h2>
+            
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Size -->
+                <div>
+                    <label for="size-input" class="block text-sm font-medium text-gray-700">Thumbnail Size (e.g., 40x40)</label>
+                    <input type="text" id="size-input" value="128x128" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2">
+                </div>
+                
+                <!-- Format -->
+                <div>
+                    <label for="format-select" class="block text-sm font-medium text-gray-700">Format</label>
+                    <select id="format-select" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2">
+                        <option value="image/png">PNG</option>
+                        <option value="image/jpeg">JPEG</option>
+                        <option value="image/webp">WebP</option>
+                    </select>
+                </div>
+
+                <!-- Compression -->
+                <div>
+                    <label for="compression-range" class="block text-sm font-medium text-gray-700">Compression (JPEG/WebP)</label>
+                    <input type="range" id="compression-range" min="0.1" max="1.0" step="0.1" value="0.9" class="mt-1 block w-full">
+                    <span id="compression-value" class="text-sm text-gray-500">0.9</span>
+                </div>
+
+                <!-- Background Style -->
+                <div>
+                    <label for="bg-style-select" class="block text-sm font-medium text-gray-700">Background Style</label>
+                    <select id="bg-style-select" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2">
+                        <option value="cover">Cover</option>
+                        <option value="contain">Contain</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Thumbnail Preview Area -->
+        <div id="previews" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 p-4 border rounded-xl bg-gray-50">
+            <p id="preview-placeholder" class="text-center col-span-full text-gray-400 p-4">Your thumbnails will appear here.</p>
+        </div>
+
+        <!-- Export Button -->
+        <div class="text-center">
+            <button id="export-button" class="px-8 py-3 bg-blue-600 text-white font-semibold rounded-full shadow-lg hover:bg-blue-700 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-blue-300" disabled>
+                Export Thumbnails
+            </button>
+        </div>
+    </div>
+
+    <script>
+        $(document).ready(function() {
+            // Global variables to store the image files and their generated canvases
+            let imageFiles = [];
+            
+            // Reference to the drop area and file input
+            const $dropArea = $('#drop-area');
+            const $fileInput = $('#file-input');
+            const $previews = $('#previews');
+
+            // Handle the drag and drop events
+            $dropArea.on('click', function() {
+                $fileInput.click();
+            });
+
+            $dropArea.on('dragover', function(e) {
+                e.preventDefault();
+                $(this).addClass('active');
+            });
+
+            $dropArea.on('dragleave', function() {
+                $(this).removeClass('active');
+            });
+
+            $dropArea.on('drop', function(e) {
+                e.preventDefault();
+                $(this).removeClass('active');
+                const files = e.originalEvent.dataTransfer.files;
+                handleFiles(files);
+            });
+
+            $fileInput.on('change', function(e) {
+                const files = e.target.files;
+                handleFiles(files);
+            });
+
+            // Handle file input changes and thumbnail option updates
+            $('#size-input, #format-select, #compression-range, #bg-style-select').on('change input', function() {
+                const value = $('#compression-range').val();
+                $('#compression-value').text(value);
+                if (imageFiles.length > 0) {
+                    updateThumbnails();
+                }
+            });
+
+            // Handle the export button click
+            $('#export-button').on('click', function() {
+                exportThumbnails();
+            });
+
+            function showMessage(text, type = 'info') {
+                const $messageArea = $('#message-area');
+                let colorClass = '';
+                if (type === 'success') {
+                    colorClass = 'bg-green-100 text-green-700';
+                } else if (type === 'error') {
+                    colorClass = 'bg-red-100 text-red-700';
+                } else {
+                    colorClass = 'bg-blue-100 text-blue-700';
+                }
+                $messageArea.text(text).removeClass().addClass(`p-4 rounded-lg text-sm font-medium text-center ${colorClass}`).show();
+                setTimeout(() => {
+                    $messageArea.fadeOut();
+                }, 3000);
+            }
+
+            function handleFiles(files) {
+                imageFiles = Array.from(files).filter(file => file.type.startsWith('image/'));
+                if (imageFiles.length === 0) {
+                    showMessage('Please drop image files only.', 'error');
+                    return;
+                }
+
+                $('#preview-placeholder').hide();
+                $('#export-button').prop('disabled', false);
+                $previews.empty();
+
+                imageFiles.forEach(file => {
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        const img = new Image();
+                        img.onload = function() {
+                            const canvas = document.createElement('canvas');
+                            const canvasWrapper = $('<div class="relative group aspect-square rounded-lg overflow-hidden shadow-lg border-2 border-transparent hover:border-blue-500"></div>');
+                            $(canvas).addClass('w-full h-full object-cover');
+
+                            // Store original image data and filename on the canvas element for later use
+                            canvas.originalImage = img;
+                            canvas.fileName = file.name;
+                            
+                            canvasWrapper.append(canvas);
+                            $previews.append(canvasWrapper);
+                            updateThumbnails();
+                        };
+                        img.src = e.target.result;
+                    };
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            function updateThumbnails() {
+                const size = $('#size-input').val().split('x');
+                const thumbWidth = parseInt(size[0]);
+                const thumbHeight = parseInt(size[1] || thumbWidth);
+                const bgStyle = $('#bg-style-select').val();
+
+                $previews.find('canvas').each(function() {
+                    const canvas = this;
+                    const ctx = canvas.getContext('2d');
+                    const img = canvas.originalImage;
+
+                    canvas.width = thumbWidth;
+                    canvas.height = thumbHeight;
+                    
+                    let sourceX = 0, sourceY = 0, sourceWidth = img.width, sourceHeight = img.height;
+                    let destX = 0, destY = 0, destWidth = canvas.width, destHeight = canvas.height;
+
+                    if (bgStyle === 'cover') {
+                        const scale = Math.max(canvas.width / img.width, canvas.height / img.height);
+                        sourceWidth = canvas.width / scale;
+                        sourceHeight = canvas.height / scale;
+                        sourceX = (img.width - sourceWidth) / 2;
+                        sourceY = (img.height - sourceHeight) / 2;
+                    } else { // 'contain'
+                        const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+                        destWidth = img.width * scale;
+                        destHeight = img.height * scale;
+                        destX = (canvas.width - destWidth) / 2;
+                        destY = (canvas.height - destHeight) / 2;
+                    }
+
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, sourceX, sourceY, sourceWidth, sourceHeight, destX, destY, destWidth, destHeight);
+                });
+            }
+
+            async function exportThumbnails() {
+                const format = $('#format-select').val();
+                const compression = parseFloat($('#compression-range').val());
+
+                if (imageFiles.length === 0) {
+                    showMessage('No thumbnails to export. Please add images first.', 'error');
+                    return;
+                }
+                
+                $('#export-button').prop('disabled', true).text('Preparing ZIP...');
+                showMessage('Preparing your ZIP file...', 'info');
+
+                const zip = new JSZip();
+
+                const canvases = $previews.find('canvas');
+                for (const canvas of canvases) {
+                    const originalName = canvas.fileName.split('.').slice(0, -1).join('.');
+                    let newName = `${originalName}_tn`;
+                    
+                    if (format === 'image/jpeg') {
+                        newName += '.jpeg';
+                    } else if (format === 'image/webp') {
+                        newName += '.webp';
+                    } else {
+                        newName += '.png';
+                    }
+                    
+                    const dataURL = canvas.toDataURL(format, compression);
+                    // Remove the 'data:image/png;base64,' part to get pure base64 data
+                    const base64Data = dataURL.split(',')[1];
+                    zip.file(newName, base64Data, { base64: true });
+                }
+
+                zip.generateAsync({ type: 'blob' })
+                    .then(function(content) {
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(content);
+                        a.download = 'thumbnails.zip';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        $('#export-button').prop('disabled', false).text('Export Thumbnails');
+                        showMessage('ZIP file downloaded successfully!', 'success');
+                    })
+                    .catch(e => {
+                        console.error('Error generating ZIP:', e);
+                        showMessage('Error generating ZIP file.', 'error');
+                        $('#export-button').prop('disabled', false).text('Export Thumbnails');
+                    });
+            }
+        });
+    </script>
+
+</body>
+</html>
